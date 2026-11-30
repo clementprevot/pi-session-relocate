@@ -296,6 +296,15 @@ export default function sessionRelocate(pi: ExtensionAPI) {
 				await ctx.switchSession(plan.destFile, {
 					withSession: async (fresh) => {
 						switched = true;
+						// Pi keeps the process working directory on a switch; children spawned later
+						// (codemode workers, shells) fail once the old directory is deleted.
+						if (isCurrent) {
+							try {
+								process.chdir(plan.targetCwd);
+							} catch (error) {
+								fresh.ui.notify(`Moved, but the process stays in ${process.cwd()}: ${errorText(error)}`, "warning");
+							}
+						}
 						if (!pending.completed) completeMove(undefined, (message, type) => fresh.ui.notify(message, type), pending);
 						const followUp = request ? movedMessage(plan.targetCwd, request.then) : undefined;
 						const continueIn = async (session: ReplacedSessionContext) => {
