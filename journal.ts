@@ -39,6 +39,19 @@ export function carryTail(source: string, dest: string, copiedBytes: number): bo
 	}
 }
 
+/** Where the old file of a finished move went: the trash, a fallback path, or nowhere when something else moved it first. */
+export type Retired = { carriedTail: boolean; where: string } | { carriedTail: false; where: null };
+
+/**
+ * Carries the late tail, then trashes the old file. Another extension can move that file first, such as an archiver
+ * that acts on the session switch: then there is nothing to carry or trash.
+ */
+export function retireSource(source: string, dest: string, copiedBytes: number, trash: (path: string) => string): Retired {
+	if (!existsSync(source)) return { carriedTail: false, where: null };
+	const carriedTail = carryTail(source, dest, copiedBytes);
+	return { carriedTail, where: trash(source) };
+}
+
 interface TreeEntry {
 	id: string;
 	parentId: string;

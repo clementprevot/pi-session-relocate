@@ -14,7 +14,7 @@ import { existsSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { activeRunsInProcess, liveOwner, registerLive, subagentState, unregisterLive } from "./guards.ts";
-import { carryTail, recordMove, recoverTails } from "./journal.ts";
+import { recordMove, recoverTails, retireSource } from "./journal.ts";
 import { displayName, MigratePicker, migrationCandidates, relativeTime } from "./picker.ts";
 import {
 	affectedSessionFiles,
@@ -130,9 +130,16 @@ function completeMove(pi: ExtensionAPI | undefined, notify: Notify, pending: Pen
 	} else {
 		recordMove(journalFile(), { id: plan.header.id, from: plan.sourceFile, to: plan.destFile, movedAt: new Date().toISOString() });
 		try {
-			pending.carriedTail = carryTail(plan.sourceFile, plan.destFile, pending.copiedBytes);
-			const where = trashFile(plan.sourceFile, join(stateDir(), "trash"));
-			notify(`Session moved to ${plan.targetCwd}; its old file went to ${where}`, "info");
+			const retired = retireSource(plan.sourceFile, plan.destFile, pending.copiedBytes, (path) => trashFile(path, join(stateDir(), "trash")));
+			pending.carriedTail = retired.carriedTail;
+			if (retired.where === null) {
+				notify(
+					`Session moved to ${plan.targetCwd}; another extension had already moved its old file, so entries written after the copy may be missing`,
+					"warning",
+				);
+			} else {
+				notify(`Session moved to ${plan.targetCwd}; its old file went to ${retired.where}`, "info");
+			}
 		} catch (error) {
 			notify(`Session moved, but its old file stayed at ${plan.sourceFile}: ${errorText(error)}`, "warning");
 		}

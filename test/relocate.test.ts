@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 
-import { carryTail, readJournal, recordMove, recoverTails } from "../journal.ts";
+import { carryTail, readJournal, recordMove, recoverTails, retireSource } from "../journal.ts";
 import { affectedSessionFiles, applyMove, cwdDirName, findCompanions, planMove, readHeader } from "../relocate.ts";
 
 const ID = "01a0aaaa-0000-7000-8000-000000000001";
@@ -190,6 +190,28 @@ test("entries appended to the source after the copy are carried over", () => {
 	appendFileSync(source, `${entry("a3", "a2")}\n`);
 	assert.equal(carryTail(source, plan.destFile, applied.copiedBytes), true);
 	assert.match(readFileSync(plan.destFile, "utf8"), /"id":"a3"/);
+});
+
+test("retiring the old file carries its tail and moves it out", () => {
+	const plan = planMove(source, TO, sessions, [sessions]);
+	const applied = applyMove(plan);
+	appendFileSync(source, `${entry("a3", "a2")}\n`);
+	const trashed: string[] = [];
+	const retired = retireSource(source, plan.destFile, applied.copiedBytes, (path) => {
+		trashed.push(path);
+		return "the trash";
+	});
+	assert.deepEqual(retired, { carriedTail: true, where: "the trash" });
+	assert.deepEqual(trashed, [source]);
+	assert.match(readFileSync(plan.destFile, "utf8"), /"id":"a3"/);
+});
+
+test("an old file another extension already moved leaves nothing to retire", () => {
+	const plan = planMove(source, TO, sessions, [sessions]);
+	const applied = applyMove(plan);
+	rmSync(source);
+	const retired = retireSource(source, plan.destFile, applied.copiedBytes, () => assert.fail("nothing to trash"));
+	assert.deepEqual(retired, { carriedTail: false, where: null });
 });
 
 test("a headerless tail at the old path merges into the moved copy", () => {
